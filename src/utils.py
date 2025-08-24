@@ -34,3 +34,11 @@ def hist_for_column(df, column, bins=30):
 
 def savefig(plt, filename):
     plt.savefig(f"../plots/{filename}.png", dpi=300, bbox_inches='tight')
+
+def convert_sqft_to_m2(area, from_unit="sqft"):
+    if from_unit == "sqft":
+        return area * 0.092903
+    elif from_unit == "m2":
+        return area
+    else:
+        raise ValueError("Invalid unit. Must be 'sqft' or 'm2'.")
