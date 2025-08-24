@@ -23,3 +23,7 @@ ENV/
 .DS_Store
 .DS_Store?
 ._*
+
+# AI Assistants
+CLAUDE.md
+GEMINI.md
