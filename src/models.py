@@ -62,6 +62,13 @@ class RegresionLineal:
         return (1 / (2 * self.n_samples)) * np.sum(error**2)
 
     def predict(self, X):
+        if hasattr(X, "values"):  # Si es Series/DataFrame
+            X = X.values
+
+        # Asegurar que sea 2D
+        if X.ndim == 1:
+            X = X.reshape(-1, 1)  # Convertir de (n,) a (n, 1)
+
         # agregamos un 1 por el bias
         X = np.hstack((np.ones((X.shape[0], 1)), X))
         return X @ self.coef

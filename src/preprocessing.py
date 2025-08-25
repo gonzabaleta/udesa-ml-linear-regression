@@ -2,112 +2,183 @@ import pandas as pd
 import numpy as np
 
 
-def preprocess_train_val(df_train, df_val):
-    df_train = df_train.copy()
-    df_val = df_val.copy()
+class Preprocessor:
 
-    # 1. imputación de valores faltantes en pisos
-    df_train["pisos"] = df_train["pisos"].fillna(1)
-    df_val["pisos"] = df_val["pisos"].fillna(1)
+    def __init__(self, boxcox_lambda=0.3):
+        self.boxcox_lambda = boxcox_lambda
 
-    # 2. one-hot encoding de variables categóricas (tipo)
-    df_train, df_val = one_hot_encode(df_train, df_val, "tipo")
+        self.z_score_params = {}
+        self.min_max_params = {}
+        self.one_hot_params = (
+            {}
+        )  # acá guardamos las categorías vistas en train, para usar las mismas en val
 
-    # 3. normalización de los datos
-    biased_features = ["precio", "metros_cubiertos", "edad", "area_m2"]
-    normal_features = biased_features + ["ambientes"]
-    scalable_features = ["lat", "lon", "pisos"]
+        self.biased_features = ["precio", "metros_cubiertos", "edad", "area_m2"]
+        self.normal_features = self.biased_features + ["ambientes"]
+        self.scalable_features = ["lat", "lon", "pisos"]
 
-    ## Transformación box-cox a las features sesgadas
-    box_cox_transform(df_train, df_val, 0.3, biased_features)
+    def fit_transform(self, df_train, df_val):
+        df_train_processed = self.fit(df_train)
+        df_val_processed = self.transform(df_val)
 
-    ## Z-score para las features ~normales
-    z_score_params = z_score_transform(df_train, df_val, normal_features)
+        return df_train_processed, df_val_processed
 
-    ## Min-max para ubicacion
-    min_max_params = min_max_scale(df_train, df_val, scalable_features)
+    def fit(self, df_train):
+        """
+        Preprocesa el training set y guarda los parámetros necesarios
+        """
+        df_result = df_train.copy()
 
-    return df_train, df_val, z_score_params, min_max_params
+        # 1. Imputación de valores faltantes en pisos (inputamos con un 1)
+        df_result["pisos"] = df_result["pisos"].fillna(1)
 
+        # 2. One-hot encoding de "tipo"
+        if "tipo" in df_result.columns:
+            df_result = self._fit_one_hot_encoding(df_result, "tipo")
 
-def one_hot_encode(df_train, df_val, column):
-    categories = pd.concat([df_train[column], df_val[column]]).unique()
-    column_names = [f"{column}_{category}" for category in categories]
+        # 3. Box-Cox transform
+        self._apply_boxcox_transform(df_result, self.biased_features)
 
-    train_dummies = pd.get_dummies(df_train[column], prefix=column, dtype=int)
-    val_dummies = pd.get_dummies(df_val[column], prefix=column, dtype=int)
+        # 4. Z-score normalization
+        self._fit_z_score_transform(df_result, self.normal_features)
 
-    # Si alguna columna falta en train o en val (es decir, la categoría
-    # no está presente en este set), la rellenamos con ceros
-    for col in column_names:
-        if col not in train_dummies.columns:
-            train_dummies[col] = 0
-        if col not in val_dummies.columns:
-            val_dummies[col] = 0
+        # 5. Min-max scaling
+        self._fit_min_max_scale(df_result, self.scalable_features)
 
-    # reordenamos columnas
-    train_dummies = train_dummies[column_names]
-    val_dummies = val_dummies[column_names]
+        return df_result
 
-    # agregamos las nuevas columnas al df
-    df_train_results = pd.concat([df_train, train_dummies], axis=1)
-    df_val_results = pd.concat([df_val, val_dummies], axis=1)
+    def transform(self, df_new):
+        """
+        Preprocesa datos nuevos usando los parámetros guardados en fit()
+        """
+        df_result = df_new.copy()
 
-    # eliminamos la columna original
-    df_train_results = df_train_results.drop(columns=column)
-    df_val_results = df_val_results.drop(columns=column)
+        # 1. Imputación en 'pisos' igual que en el fiteo
+        if "pisos" in df_result.columns:
+            df_result["pisos"] = df_result["pisos"].fillna(1)
 
-    return df_train_results, df_val_results
+        # 2. One-hot encoding de 'tipo' (usando solo las categorías vistas en training)
+        if "tipo" in df_result.columns:
+            df_result = self._transform_one_hot_encoding(df_result, "tipo")
 
+        # 3. Box-Cox transform
+        self._apply_boxcox_transform(df_result, self.biased_features)
 
-def box_cox_transform(df_train, df_val, lambda_, features):
-    def apply_box_cox(df):
-        if lambda_ == 0:
-            return np.log(df)
-        else:
-            return (df**lambda_ - 1) / lambda_
+        # 4. Z-score (usando mean/std guardados en fiteo)
+        self._transform_z_score(df_result, self.normal_features)
 
-    for feature in features:
-        df_train[feature] = apply_box_cox(df_train[feature])
-        df_val[feature] = apply_box_cox(df_val[feature])
+        # 5. Min-max (usar min/max guardados en fiteo)
+        self._transform_min_max_scale(df_result, self.scalable_features)
 
+        return df_result
 
-def z_score_transform(df_train, df_val, features):
-    def apply_z_score(df, mean_, std_):
-        return (df - mean_) / std_
+    def inverse_transform(self, data, feature_name):
+        """
+        Revierte el preprocessing para una feature específica
+        """
+        result = data.copy()
 
-    # guardamos los parámetros para devolverlos en process_train_val
-    # (después los vamos a necesitar)
-    scaling_params = {}
+        # 1. Invertir min-max scaling
+        if feature_name in self.min_max_params:
+            params = self.min_max_params[feature_name]
+            result = result * (params["max"] - params["min"]) + params["min"]
 
-    for feature in features:
-        mean = df_train[feature].mean()
-        std = df_train[feature].std()
+        # 2. Invertir z-score
+        if feature_name in self.z_score_params:
+            params = self.z_score_params[feature_name]
+            result = result * params["std"] + params["mean"]
 
-        scaling_params[feature] = {"mean": mean, "std": std}
+        # 3. Invertir Box-Cox
+        if feature_name in self.biased_features:
+            if self.boxcox_lambda == 0:
+                result = np.exp(result)
+            else:
+                result = (result * self.boxcox_lambda + 1) ** (1 / self.boxcox_lambda)
 
-        df_train[feature] = apply_z_score(df_train[feature], mean, std)
-        df_val[feature] = apply_z_score(df_val[feature], mean, std)
+        return result
 
-    return scaling_params
+    # Métodos privados para cada transformación
 
+    ## One-hot encoding:
+    def _fit_one_hot_encoding(self, df, column):
+        # guardamos las categorías vistas en train:
+        categories = df[column].unique()
+        self.one_hot_params[column] = categories
 
-def min_max_scale(df_train, df_val, features):
-    def apply_min_max(df, min_, max_):
-        return (df - min_) / (max_ - min_)
+        # obtenemos un df solo con las nuevas columnas y lo concatenamos al original
+        dummies = pd.get_dummies(df[column], prefix=column, dtype=int)
+        df_result = pd.concat([df, dummies], axis=1)
 
-    scaling_params = {}
+        return df_result.drop(column, axis=1)  # eliminamos la columna original
 
-    for feature in features:
-        min_ = df_train[feature].min()
-        max_ = df_train[feature].max()
+    def _transform_one_hot_encoding(self, df, column):
+        dummies = pd.get_dummies(df[column], prefix=column, dtype=int)
 
-        scaling_params[feature] = {"min": min_, "max": max_}
+        # solo queremos las columnas vistas en training:
+        # si alguna columna vista en training no está en val, la rellenamos con ceros
+        expected_cols = [f"{column}_{cat}" for cat in self.one_hot_params[column]]
+        dummies = dummies.reindex(columns=expected_cols, fill_value=0)
 
-        df_train[feature] = apply_min_max(df_train[feature], min_, max_)
-        df_val[feature] = apply_min_max(df_val[feature], min_, max_)
+        df_result = pd.concat([df, dummies], axis=1)
 
-    return scaling_params
+        return df_result.drop(column, axis=1)  # eliminamos la columna original
+
+    ## Box-cox:
+    def _apply_boxcox_transform(self, df, features):
+        """
+        Aplica la transformación de Box-Cox con el lambda especificado en la inicialización
+        Como el parámetro lambda es único (no depende del set en cuestión), necesitamos solo una función
+
+        """
+        for feature in features:
+            if feature in df.columns:
+                if self.boxcox_lambda == 0:
+                    df[feature] = np.log(df[feature])
+                else:
+                    df[feature] = (
+                        df[feature] ** self.boxcox_lambda - 1
+                    ) / self.boxcox_lambda
+
+    ## Z-score:
+    def _fit_z_score_transform(self, df, features):
+        for feature in features:
+            if feature in df.columns:
+                mean = df[feature].mean()
+                std = df[feature].std()
+
+                # por cada columna, guardamos la media y std calculadas
+                # (las usaremos al momento de transformar nuevos datos o invertir
+                # la transformación)
+                self.z_score_params[feature] = {"mean": mean, "std": std}
+                df[feature] = (df[feature] - mean) / std
+
+    def _transform_z_score(self, df, features):
+        """Z-score usando parámetros guardados"""
+        for feature in features:
+            if feature in df.columns and feature in self.z_score_params:
+                params = self.z_score_params[feature]
+                df[feature] = (df[feature] - params["mean"]) / params["std"]
+
+    # Min/max scale
+    def _fit_min_max_scale(self, df, features):
+        """Min-max scaling guardando parámetros"""
+        for feature in features:
+            if feature in df.columns:
+                min_val = df[feature].min()
+                max_val = df[feature].max()
+
+                # guardamos los parametros del minimo y máximo valor
+                self.min_max_params[feature] = {"min": min_val, "max": max_val}
+                df[feature] = (df[feature] - min_val) / (max_val - min_val)
+
+    def _transform_min_max_scale(self, df, features):
+        """Min-max scaling usando parámetros guardados"""
+        for feature in features:
+            if feature in df.columns and feature in self.min_max_params:
+                params = self.min_max_params[feature]
+                df[feature] = (df[feature] - params["min"]) / (
+                    params["max"] - params["min"]
+                )
 
 
 def add_column_status(df, column_name, can_be_zero=True):
