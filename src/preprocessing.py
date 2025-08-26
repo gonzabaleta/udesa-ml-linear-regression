@@ -13,7 +13,26 @@ class Preprocessor:
             {}
         )  # acá guardamos las categorías vistas en train, para usar las mismas en val
 
-        self.biased_features = ["precio", "metros_cubiertos", "edad", "area_m2"]
+        numerical_features = [
+            "metros_cubiertos",
+            "edad",
+            "area_m2",
+            "ambientes",
+        ]
+
+        # Agregamos las features del punto 4.2
+        polynomial_features = []
+        for feature in numerical_features:
+            for i in range(2, 12):  # De _2 hasta _10
+                polynomial_features.append(f"{feature}_{i}")
+
+        self.biased_features = [
+            "precio",
+            "metros_cubiertos",
+            "edad",
+            "area_m2",
+            "tamanio_ambientes",
+        ] + polynomial_features
         self.normal_features = self.biased_features + ["ambientes"]
         self.scalable_features = ["lat", "lon", "pisos"]
 
@@ -30,7 +49,8 @@ class Preprocessor:
         df_result = df_train.copy()
 
         # 1. Imputación de valores faltantes en pisos (inputamos con un 1)
-        df_result["pisos"] = df_result["pisos"].fillna(1)
+        if "pisos" in df_result.columns:
+            df_result["pisos"] = df_result["pisos"].fillna(1)
 
         # 2. One-hot encoding de "tipo"
         if "tipo" in df_result.columns:
