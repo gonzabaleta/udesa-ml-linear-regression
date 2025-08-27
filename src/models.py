@@ -1,11 +1,13 @@
 import pandas as pd
 import numpy as np
+from typing import Optional
 
 
 class RegresionLineal:
-
-    def __init__(self, X, y, l1_reg=0, l2_reg=0):
-        # Chequeamos que X e y sean df o Series (para poder imprimir los nombres de las features)
+    def __init__(
+        self, X: pd.DataFrame, y: pd.Series, l1_reg: float = 0, l2_reg: float = 0
+    ):
+        # Validar tipos de entrada
         if not isinstance(X, pd.DataFrame) and not isinstance(X, pd.Series):
             raise TypeError("X must be a DataFrame or a Series")
 
@@ -19,60 +21,81 @@ class RegresionLineal:
         )
         self.target_name = y.name
 
-        # convertimos los df a numpy
+        # Convertir dataframes a arrays numpy
         X_np = X.values
         y_np = y.values
 
-        # agregamos una columna de unos a X como primera columna de X para el bias (intercept)
+        # Agregar columna de bias (intercept) como primera columna
         ones = np.ones((X_np.shape[0], 1))
         self.X = np.column_stack((ones, X_np))
         self.y = y_np
         self.n_samples = len(self.y)
 
-        # parametros de regularización
+        # Parámetros de regularización
         self.l1_reg = l1_reg
         self.l2_reg = l2_reg
 
         self.coef = None
 
-    def train_pinv(self):
+    def train_pinv(self) -> float:
+        """
+        Entrena el modelo usando pseudoinversa de Moore-Penrose.
+        Solución analítica: w = (X^T X)^(-1) X^T y
+
+        Devuelve: MSE en train del modelo entrenado
+        """
         self.coef = np.linalg.pinv(self.X) @ self.y
         return self.__mse()
 
     def train_gradient_descent(
         self,
-        learning_rate=0.01,
-        max_iterations=1000,
-        tolerance=1e-6,
-        show_convergence=True,
-    ):
+        learning_rate: float = 0.01,
+        max_iterations: int = 1000,
+        tolerance: float = 1e-6,
+        show_convergence: bool = True,
+    ) -> float:
+        """
+        Entrena el modelo usando gradient descent con regularización.
+
+        - learning_rate : taza de aprendizaje
+        max_iterations : Número máximo de iteraciones
+        tolerance : Tolerancia para convergencia
+        show_convergence : decide si mostrar mensaje de convergencia
+
+        devuelve: MSE en train del modelo entrenado
+        """
+        # Inicializar coeficientes en cero
         self.coef = np.zeros(self.X.shape[1])
 
         for i in range(max_iterations):
             y_pred = self.__predict()
             error = y_pred - self.y
 
+            # Calcular gradiente: \Delta{J} = (1/n)X^T(X \theta - y)
             gradient = (1 / self.n_samples) * self.X.T @ error
 
-            # Agregamos térmimnos de regularización
+            # Agregar términos de regularización
             if self.l2_reg > 0:
+                # Ridge: \Delta J_L2 = \lambda_2 \theta
                 gradient += self.l2_reg * self.coef
 
             if self.l1_reg > 0:
+                # LASSO: \Delta J_L1 = \lambda_1 sign(θ)
                 gradient += self.l1_reg * np.sign(self.coef)
 
+            # Actualizar parámetros
             self.coef = self.coef - learning_rate * gradient
 
-            # Convergencia: norma del gradiente cercana a cero
+            # Verificar convergencia
             if np.linalg.norm(gradient) < tolerance and show_convergence:
                 print(f"Converged at iteration {i}")
                 break
 
         return self.__mse()
 
-    def mse(self, y_pred, y):
+    def mse(self, y_pred: np.ndarray, y: np.ndarray) -> float:
         """
-        Método para calcular el MSE de nuevas predicciones
+        Calcula MSE entre predicciones y valores reales.
         """
         if y_pred.shape != y.shape:
             raise ValueError("Dimensions don't match")
@@ -80,7 +103,10 @@ class RegresionLineal:
         error = y_pred - y
         return (1 / y_pred.shape[0]) * np.sum(error**2)
 
-    def predict(self, X):
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        """
+        Realiza predicciones usando el modelo entrenado.
+        """
         if hasattr(X, "values"):  # Si es Series/DataFrame
             X = X.values
 
@@ -88,11 +114,14 @@ class RegresionLineal:
         if X.ndim == 1:
             X = X.reshape(-1, 1)  # Convertir de (n,) a (n, 1)
 
-        # agregamos un 1 por el bias
+        # Agregar columna de bias (intercept)
         X = np.hstack((np.ones((X.shape[0], 1)), X))
         return X @ self.coef
 
-    def print_coef(self):
+    def print_coef(self) -> None:
+        """
+        Imprime coeficientes del modelo de forma legible.
+        """
         if self.coef is None:
             print(
                 "Model not trained yet. Please run train_pinv() or train_gradient_descent()"
@@ -103,16 +132,16 @@ class RegresionLineal:
         for feature, coef in zip(self.feature_names, self.coef):
             print(f"{feature:<{max_feature_length}} {coef:>12.4f}")
 
-    def __predict(self):
+    def __predict(self) -> np.ndarray:
         """
-        Método para predecir el training set
+        Predicciones internas sobre el conjunto de entrenamiento.
         """
         y_pred = self.X @ self.coef
         return y_pred
 
-    def __mse(self):
+    def __mse(self) -> float:
         """
-        Método para calcular el error MSE dentro del training set
+        Calcula MSE interno sobre el conjunto de entrenamiento.
         """
         y_pred = self.__predict()
         error = y_pred - self.y
