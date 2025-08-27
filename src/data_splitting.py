@@ -4,6 +4,10 @@ from src.preprocessing import Preprocessor
 
 
 def train_val_split(df, val_size, random_state=41):
+    """
+    Divide un dataframe en conjuntos de entrenamiento y validación.
+    Hace una división aleatoria por filas.
+    """
     train = df.sample(frac=1 - val_size, random_state=random_state)
     val = df.drop(train.index)
     return train, val
