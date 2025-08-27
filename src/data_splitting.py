@@ -3,18 +3,15 @@ from src.models import RegresionLineal
 from src.preprocessing import Preprocessor
 
 
-def train_val_split(df, val_size, random_state=42):
-    if not 0 <= val_size <= 1:
-        raise ValueError("val_size must be between 0 and 1.")
-
+def train_val_split(df, val_size, random_state=41):
     train = df.sample(frac=1 - val_size, random_state=random_state)
     val = df.drop(train.index)
     return train, val
 
 
 # Funciones para cross-validation:
-def create_folds(df, k):
-    np.random.seed(13)
+def create_folds(df, k, random_state=42):
+    np.random.seed(random_state)
     n = len(df)
     indices = np.arange(n)
     np.random.shuffle(indices)  # randomizamos los indices
@@ -71,3 +68,7 @@ def cross_validate_model(X, lambdas, k, reg_mode):
         mse_scores.append(np.mean(fold_mse_scores))
 
     return mse_scores
+
+
+def create_model_datasets(df_train, df_val, features, target):
+    return df_train[features], df_train[target], df_val[features], df_val[target]

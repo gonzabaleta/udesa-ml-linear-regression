@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+from src.utils import convert_sqft_to_m2
 
 
 class Preprocessor:
@@ -26,6 +27,7 @@ class Preprocessor:
             for i in range(2, 12):  # De _2 hasta _10
                 polynomial_features.append(f"{feature}_{i}")
 
+        # biased features: se les va a apilcar box-cox
         self.biased_features = [
             "precio",
             "metros_cubiertos",
@@ -33,10 +35,22 @@ class Preprocessor:
             "area_m2",
             "tamanio_ambientes",
         ] + polynomial_features
+
+        # normal features: se les va a aplicar z-score
         self.normal_features = self.biased_features + ["ambientes"]
-        self.scalable_features = ["lat", "lon", "pisos"]
+
+        # scalable features: se les va a aplicar min-max scaling
+        self.scalable_features = [
+            "lat",
+            "lon",
+            "pisos",
+        ]
 
     def fit_transform(self, df_train, df_val):
+        """
+        1. Fitea el training set (lo preprocesa y guarda los parámetros)
+        2. Transforma el mismo preprocessing usanso los mismos parámetros
+        """
         df_train_processed = self.fit(df_train)
         df_val_processed = self.transform(df_val)
 
@@ -201,7 +215,36 @@ class Preprocessor:
                 )
 
 
+def basic_data_clean(df):
+    """
+    Limpieza básica del dataset:
+    - Convierte columna 'pileta' de booleano a int
+    - Unifica 'Área' y 'unidades' en una sola columna "area_m2"
+    """
+    df_result = df.copy()
+
+    # Convertimos la columna pileta a int
+    df_result["pileta"] = df_result["pileta"].astype(int)
+
+    # Convertimos 'Área' a m2, dentro de "area_m2"
+    df_result["area_m2"] = df_result.apply(
+        lambda row: convert_sqft_to_m2(row["Área"], row["unidades"]), axis=1
+    )
+
+    # Sacamos las columnas irrelevantes
+    df_result.drop(columns=["Área", "unidades"], inplace=True)
+
+    return df_result
+
+
 def add_column_status(df, column_name, can_be_zero=True):
+    """
+    Crea crea una nueva columna indicando el estado del dato para la columna especificada.
+    El dato puede estar:
+    - 'presente': si el dato es mayor que cero
+    - 'cero': si el dato es cero y el dato no puede ser cero
+    - 'ausente': si el dato es nulo (NaN)
+    """
     status_col_name = f"{column_name}_status"
 
     def get_status(value):
@@ -214,3 +257,18 @@ def add_column_status(df, column_name, can_be_zero=True):
 
     status = df[column_name].apply(get_status)
     df[status_col_name] = status
+
+
+def drop_conflicting_rows(df):
+    """
+    Elimina las columnas con datos faltantes en "edad" y "precio
+    """
+    df_result = df.copy()
+
+    # Eliminar filas con edad o precio faltantes
+    df_result.dropna(subset=["edad", "precio"], inplace=True)
+
+    # Eliminar filas con precio = 0
+    df_result = df_result[df_result["precio"] > 0]
+
+    return df_result
