@@ -1,13 +1,12 @@
 import matplotlib.pyplot as plt
 import seaborn as sns
 import pandas as pd
-import numpy as np
 from typing import List, Tuple, Callable
 
 
 def pairplot(df: pd.DataFrame, columns: List[str]) -> None:
     """
-    Genera matriz de scatter plots entre variables.
+    Genera matriz de scatter plots entre las columnas seleccionadas
     """
     sns.pairplot(df, vars=columns)
     plt.show()

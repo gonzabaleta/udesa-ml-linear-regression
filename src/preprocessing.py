@@ -1,6 +1,6 @@
 import pandas as pd
 import numpy as np
-from typing import Dict, List, Tuple, Any
+from typing import List, Tuple
 from src.utils import convert_sqft_to_m2
 
 
@@ -130,10 +130,10 @@ class Preprocessor:
             params = self.z_score_params[feature_name]
             result = result * params["std"] + params["mean"]
 
-        # 3. Invertir Box-Cox: y = (λx + 1)^(1/λ) o y = exp(x) si λ=0
+        # 3. Invertir Box-Cox
         if feature_name in self.biased_features:
             if self.boxcox_lambda == 0:
-                result = np.exp(result)  # Inversa del logaritmo
+                result = np.exp(result)
             else:
                 result = (result * self.boxcox_lambda + 1) ** (1 / self.boxcox_lambda)
 
@@ -165,7 +165,9 @@ class Preprocessor:
 
         # Usar solo categorías vistas en entrenamiento
         expected_cols = [f"{column}_{cat}" for cat in self.one_hot_params[column]]
-        dummies = dummies.reindex(columns=expected_cols, fill_value=0)
+        dummies = dummies.reindex(
+            columns=expected_cols, fill_value=0
+        )  # si hay alguna columna no presente en val, la llena de ceros
 
         df_result = pd.concat([df, dummies], axis=1)
 
@@ -174,7 +176,7 @@ class Preprocessor:
     ## Box-cox:
     def _apply_boxcox_transform(self, df: pd.DataFrame, features: List[str]) -> None:
         """
-        Aplica transformación Box-Cox: y = (x^λ - 1)/λ o y = ln(x) si λ=0
+        Aplica transformación Box-Cox: y = (x^\lambda - 1)/\lambda o y = ln(x) si \lambda=0
         """
         for feature in features:
             if feature in df.columns:
@@ -189,7 +191,7 @@ class Preprocessor:
     ## Z-score:
     def _fit_z_score_transform(self, df: pd.DataFrame, features: List[str]) -> None:
         """
-        Ajusta y aplica normalización Z-score: z = (x - μ)/σ
+        Ajusta y aplica normalización Z-score: z = (x - \mu)/\sigma
         """
         for feature in features:
             if feature in df.columns:

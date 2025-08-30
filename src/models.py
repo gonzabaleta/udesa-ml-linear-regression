@@ -1,6 +1,5 @@
 import pandas as pd
 import numpy as np
-from typing import Optional
 
 
 class RegresionLineal:
@@ -14,6 +13,7 @@ class RegresionLineal:
         if not isinstance(y, pd.Series):
             raise TypeError("y must be a Series")
 
+        # agregamos una feature 'intercept' para el bias
         self.feature_names = (
             ["intercept"] + list(X.columns)
             if isinstance(X, pd.DataFrame)
@@ -35,11 +35,12 @@ class RegresionLineal:
         self.l1_reg = l1_reg
         self.l2_reg = l2_reg
 
+        # coeficientes (vector)
         self.coef = None
 
     def train_pinv(self) -> float:
         """
-        Entrena el modelo usando pseudoinversa de Moore-Penrose.
+        Entrena el modelo usando el método de la pseudoinversa.
         Solución analítica: w = (X^T X)^(-1) X^T y
 
         Devuelve: MSE en train del modelo entrenado
@@ -58,9 +59,9 @@ class RegresionLineal:
         Entrena el modelo usando gradient descent con regularización.
 
         - learning_rate : taza de aprendizaje
-        max_iterations : Número máximo de iteraciones
-        tolerance : Tolerancia para convergencia
-        show_convergence : decide si mostrar mensaje de convergencia
+        - max_iterations : Número máximo de iteraciones
+        - tolerance : Tolerancia para convergencia
+        - show_convergence : decide si mostrar mensaje de convergencia
 
         devuelve: MSE en train del modelo entrenado
         """
@@ -69,18 +70,18 @@ class RegresionLineal:
 
         for i in range(max_iterations):
             y_pred = self.__predict()
-            error = y_pred - self.y
 
-            # Calcular gradiente: \Delta{J} = (1/n)X^T(X \theta - y)
+            # Calcular gradiente: \Delta{J} = (1/n)X^T(X w - y)
+            error = y_pred - self.y
             gradient = (1 / self.n_samples) * self.X.T @ error
 
             # Agregar términos de regularización
             if self.l2_reg > 0:
-                # Ridge: \Delta J_L2 = \lambda_2 \theta
+                # Ridge: \Delta J_L2 = \lambda_2 w
                 gradient += self.l2_reg * self.coef
 
             if self.l1_reg > 0:
-                # LASSO: \Delta J_L1 = \lambda_1 sign(θ)
+                # LASSO: \Delta J_L1 = \lambda_1 sign(w)
                 gradient += self.l1_reg * np.sign(self.coef)
 
             # Actualizar parámetros
@@ -95,7 +96,7 @@ class RegresionLineal:
 
     def mse(self, y_pred: np.ndarray, y: np.ndarray) -> float:
         """
-        Calcula MSE entre predicciones y valores reales.
+        Calcula MSE entre predicciones y ground truth.
         """
         if y_pred.shape != y.shape:
             raise ValueError("Dimensions don't match")
@@ -105,7 +106,7 @@ class RegresionLineal:
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         """
-        Realiza predicciones usando el modelo entrenado.
+        Realiza predicciones usando el modelo entrenado, usando los coeficientes actuales.
         """
         if hasattr(X, "values"):  # Si es Series/DataFrame
             X = X.values
@@ -120,7 +121,7 @@ class RegresionLineal:
 
     def print_coef(self) -> None:
         """
-        Imprime coeficientes del modelo de forma legible.
+        Imprime coeficientes del modelo.
         """
         if self.coef is None:
             print(
@@ -134,7 +135,7 @@ class RegresionLineal:
 
     def __predict(self) -> np.ndarray:
         """
-        Predicciones internas sobre el conjunto de entrenamiento.
+        Devuelve las predicciones internas sobre el conjunto de entrenamiento, usando los coeficientes actuales
         """
         y_pred = self.X @ self.coef
         return y_pred
